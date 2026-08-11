@@ -132,7 +132,9 @@ public:
     }
 
     void find(const std::string& key) {
-        Record probe = make_record(key, 0);
+        // Values are non-negative, so this routes to the leftmost leaf that
+        // may contain the requested key even when a key spans leaf pages.
+        Record probe = make_record(key, -1);
         uint64_t page = header_.root;
         Node node;
         while (true) {
