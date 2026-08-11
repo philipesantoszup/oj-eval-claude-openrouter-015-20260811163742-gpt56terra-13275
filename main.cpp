@@ -15,6 +15,7 @@ constexpr uint64_t NO_PAGE = UINT64_MAX;
 struct Record {
     char key[65];
     int32_t value;
+    uint8_t alive;
 };
 struct Node {
     uint8_t leaf;
@@ -80,7 +81,14 @@ public:
             page = node.child[pos];
         }
         int pos = lower_bound(node, item);
-        if (pos < node.count && compare(node.records[pos], item) == 0) return;
+        if (pos < node.count && compare(node.records[pos], item) == 0) {
+            if (!node.records[pos].alive) {
+                node.records[pos].alive = 1;
+                write(page, node);
+                std::fflush(file_);
+            }
+            return;
+        }
         bool lowered = pos == 0 && (node.count == 0 || compare(item, node.records[0]) < 0);
         if (node.count < CAP) {
             for (int i = node.count; i > pos; --i) node.records[i] = node.records[i - 1];
@@ -124,9 +132,8 @@ public:
             page = node.child[pos];
         }
         int pos = lower_bound(node, item);
-        if (pos == node.count || compare(node.records[pos], item) != 0) return;
-        for (int i = pos + 1; i < node.count; ++i) node.records[i - 1] = node.records[i];
-        --node.count;
+        if (pos == node.count || compare(node.records[pos], item) != 0 || !node.records[pos].alive) return;
+        node.records[pos].alive = 0;
         write(page, node);
         std::fflush(file_);
     }
@@ -151,7 +158,7 @@ public:
             for (; pos < node.count; ++pos) {
                 int cmp = std::strcmp(node.records[pos].key, key.c_str());
                 if (cmp > 0) { std::cout << (printed ? "\n" : "null\n"); return; }
-                if (cmp == 0) {
+                if (cmp == 0 && node.records[pos].alive) {
                     if (printed) std::cout << ' ';
                     std::cout << node.records[pos].value;
                     printed = true;
@@ -174,6 +181,7 @@ private:
         Record r{};
         std::memcpy(r.key, key.data(), key.size());
         r.value = value;
+        r.alive = 1;
         return r;
     }
     static int compare(const Record& a, const Record& b) {
@@ -196,6 +204,7 @@ private:
             if (path[i].child_pos == 0) continue;
             Node parent; read(path[i].page, parent);
             parent.records[path[i].child_pos - 1] = minimum;
+            parent.records[path[i].child_pos - 1].alive = 1;
             write(path[i].page, parent);
             return;
         }
